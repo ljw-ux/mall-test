@@ -38,11 +38,11 @@ jobs:
           pip install -r requirements.txt
           playwright install chromium --with-deps
 
-      # ---- 构建后端镜像（Maven 编译 mall-admin）----
+      # ---- 构建后端镜像（Maven 编译 mall-admin，跳过官方 pom 内置的远程 docker 插件）----
       - name: Build mall-admin image
         run: |
           cd mall
-          mvn -q -pl mall-admin -am package -DskipTests
+          mvn -q -pl mall-admin -am package -DskipTests -Ddocker.skip=true
           cp mall-admin/target/mall-admin-1.0-SNAPSHOT.jar ../.build/mall-admin-image/
           cd ../.build/mall-admin-image
           docker build -t mall/mall-admin:1.0-SNAPSHOT .
