@@ -8,30 +8,42 @@ Set-Location $root
 function Step($name) { Write-Host "=== $name ===" -ForegroundColor Cyan }
 function Die($msg) { Write-Host "FATAL: $msg" -ForegroundColor Red; exit 1 }
 
-# 1. Python 依赖
-Step "1/9 Install python deps"
-python -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
-if ($LASTEXITCODE -ne 0) { Die "pip install failed" }
-python -m playwright install chromium
-if ($LASTEXITCODE -ne 0) { Die "playwright install failed" }
+# 高风险命令超时包装：网络下载/编译类命令卡死时强杀并失败退出，防止构建无限挂占 executor
+# PS5.1 兼容：Start-Process -PassThru + Process.WaitForExit(ms) + Kill
+# $exe 需带扩展名（mvn.cmd / npm.cmd）；$argList 数组每元素独立传参（-Dx.y=z 不会被拆分）
+function Invoke-Step($name, $timeoutSec, $exe, $argList, $workDir, $allowFail = $false) {
+    Step $name
+    $stamp = [guid]::NewGuid().ToString("N")
+    $outF = Join-Path $env:TEMP ("ci-" + $stamp + ".out.log")
+    $errF = Join-Path $env:TEMP ("ci-" + $stamp + ".err.log")
+    $dir = $root
+    if ($workDir) { $dir = $workDir }
+    $proc = Start-Process -FilePath $exe -ArgumentList $argList -NoNewWindow -PassThru -WorkingDirectory $dir -RedirectStandardOutput $outF -RedirectStandardError $errF
+    if (-not $proc.WaitForExit($timeoutSec * 1000)) {
+        try { $proc.Kill() } catch { }
+        Get-Content $errF -Tail 10 -ErrorAction SilentlyContinue | Write-Host
+        Die "$name timed out after ${timeoutSec}s (killed)"
+    }
+    Get-Content $outF -ErrorAction SilentlyContinue | Write-Host
+    Get-Content $errF -Tail 5 -ErrorAction SilentlyContinue | Write-Host
+    Remove-Item $outF, $errF -Force -ErrorAction SilentlyContinue
+    if ($proc.ExitCode -ne 0) {
+        if ($allowFail) { Write-Host "$name exit code: $($proc.ExitCode) (allowed)" }
+        else { Die "$name failed (exit $($proc.ExitCode))" }
+    }
+}
 
-# 2. 构建后端镜像（跳过官方 pom 内置的远程 docker 插件）
-Step "2/9 Build mall-admin image"
-Push-Location mall
-# PS 5.1 会拆分未加引号的 -Dxxx.yyy 参数，必须整体引号包裹
-mvn -q -pl mall-admin -am package -DskipTests "-Ddocker.skip=true"
-if ($LASTEXITCODE -ne 0) { Pop-Location; Die "mvn package failed" }
-Pop-Location
+# 1. Python 依赖
+Invoke-Step "1/9 Install python deps (pip)" 600 "python" @("-m","pip","install","-r","requirements.txt","-i","https://pypi.tuna.tsinghua.edu.cn/simple")
+Invoke-Step "1b/9 Install playwright chromium" 900 "python" @("-m","playwright","install","chromium")
+
+# 2. 构建后端镜像（-Ddocker.skip=true 跳过官方 pom 内置的远程 docker 插件）
+Invoke-Step "2/9 Build mall-admin (mvn)" 900 "mvn.cmd" @("-q","-pl","mall-admin","-am","package","-DskipTests","-Ddocker.skip=true") "$root\mall"
 Copy-Item "mall\mall-admin\target\mall-admin-1.0-SNAPSHOT.jar" ".build\mall-admin-image\" -Force
-Push-Location .build\mall-admin-image
-docker build -t mall/mall-admin:1.0-SNAPSHOT .
-if ($LASTEXITCODE -ne 0) { Pop-Location; Die "docker build failed" }
-Pop-Location
+Invoke-Step "2b/9 Build docker image" 300 "docker" @("build","-t","mall/mall-admin:1.0-SNAPSHOT",".") "$root\.build\mall-admin-image"
 
 # 3. 起环境
-Step "3/9 Start test environment"
-docker compose up -d --wait
-if ($LASTEXITCODE -ne 0) { Die "docker compose up failed" }
+Invoke-Step "3/9 Start test environment" 180 "docker" @("compose","up","-d","--wait")
 
 # 4. 建库导入（compose 未配置 MYSQL_DATABASE，全新容器需先建库）
 Step "4/9 Load database schema"
@@ -59,11 +71,7 @@ for ($i = 1; $i -le 80; $i++) {
 if (-not $ok) { Die "backend not ready in 560s" }
 
 # 6. 前端 dev server（后台独立进程，不随脚本结束被杀）
-Step "6/9 Start frontend dev server"
-Push-Location mall-admin-web
-npm ci
-if ($LASTEXITCODE -ne 0) { npm install; if ($LASTEXITCODE -ne 0) { Pop-Location; Die "npm install failed" } }
-Pop-Location
+Invoke-Step "6/9 Install frontend deps (npm)" 900 "npm.cmd" @("ci") "$root\mall-admin-web"
 Start-Process -WindowStyle Hidden -FilePath "cmd.exe" -ArgumentList "/c npm run dev -- --port 5173 --strictPort > vite.log 2>&1" -WorkingDirectory "$root\mall-admin-web"
 $ok = $false
 for ($i = 1; $i -le 30; $i++) {
@@ -78,14 +86,10 @@ if (-not $ok) { Die "frontend not ready" }
 Step "7/9 Prepare .env"
 Copy-Item ".env.example" ".env" -Force
 
-# 8. 全量回归（UI 35 + API 44）
-Step "8/9 Run full regression"
-python -m pytest testcases --tb=short
-if ($LASTEXITCODE -ne 0) { Write-Host "pytest exit code: $LASTEXITCODE" }
+# 8. 全量回归（UI 35 + API 44；失败不中断，报告仍要生成）
+Invoke-Step "8/9 Run full regression" 900 "python" @("-m","pytest","testcases","--tb=short") $root $true
 
-# 9. Allure 报告（回归失败也要生成报告）
-Step "9/9 Generate Allure report"
-allure generate allure-results -o allure-all --clean
-if ($LASTEXITCODE -ne 0) { Die "allure generate failed" }
+# 9. Allure 报告
+Invoke-Step "9/9 Generate Allure report" 120 "allure.bat" @("generate","allure-results","-o","allure-all","--clean")
 
 Write-Host "=== ALL DONE ===" -ForegroundColor Green
