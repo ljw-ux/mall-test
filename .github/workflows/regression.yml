@@ -60,13 +60,19 @@ jobs:
 
       - name: Wait for backend ready
         run: |
-          for i in $(seq 1 60); do
-            code=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:8080/admin/login \
+          ok=0
+          for i in $(seq 1 80); do
+            code=$(curl -s -o /tmp/last-resp.txt -w "%{http_code}" -X POST http://localhost:8080/admin/login \
               -H "Content-Type: application/json" -d '{"username":"admin","password":"macro123"}')
-            [ "$code" = "200" ] && echo "backend ready" && exit 0
-            sleep 5
+            [ "$code" = "200" ] && echo "backend ready (attempt $i)" && ok=1 && break
+            sleep 7
           done
-          echo "backend not ready in 300s"; docker logs mall-admin --tail 100; exit 1
+          mkdir -p reports/debug
+          docker compose ps > reports/debug/compose-ps.txt 2>&1
+          docker logs mall-admin > reports/debug/mall-admin.log 2>&1
+          docker logs mysql --tail 50 > reports/debug/mysql.log 2>&1
+          cp /tmp/last-resp.txt reports/debug/last-login-resp.txt 2>/dev/null || true
+          [ "$ok" = "1" ] || { echo "backend not ready in 560s"; cat reports/debug/compose-ps.txt; tail -n 60 reports/debug/mall-admin.log; exit 1; }
 
       # ---- 前端 dev server（UI 用例依赖 5173）----
       - name: Start frontend dev server
@@ -105,7 +111,7 @@ jobs:
           path: allure-all
 
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: always()
         with:
           name: failure-evidence
           path: reports
