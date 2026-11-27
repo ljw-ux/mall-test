@@ -62,8 +62,9 @@ jobs:
         run: |
           ok=0
           for i in $(seq 1 80); do
+            # bash -e 下 curl 连接失败会终止脚本，必须吞掉退出码仅取状态码
             code=$(curl -s -o /tmp/last-resp.txt -w "%{http_code}" -X POST http://localhost:8080/admin/login \
-              -H "Content-Type: application/json" -d '{"username":"admin","password":"macro123"}')
+              -H "Content-Type: application/json" -d '{"username":"admin","password":"macro123"}' || echo 000)
             [ "$code" = "200" ] && echo "backend ready (attempt $i)" && ok=1 && break
             sleep 7
           done
