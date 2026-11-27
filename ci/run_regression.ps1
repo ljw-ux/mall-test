@@ -1,7 +1,8 @@
 # mall 双套件（UI + 接口）全量回归一键脚本 —— Jenkins Freestyle 调用
 # 与 .github/workflows/regression.yml 步骤 1:1 对应；任何步骤失败即非零退出
 $ErrorActionPreference = "Stop"
-$root = $PSScriptRoot ? (Split-Path $PSScriptRoot -Parent) : "."
+# 兼容 Windows PowerShell 5.1：不支持三元运算符，$PSScriptRoot 在脚本内恒有值
+$root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
 
 function Step($name) { Write-Host "=== $name ===" -ForegroundColor Cyan }
