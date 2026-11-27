@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# 测试产物（CI/本地重新生成）
+allure-results/
+reports/
+
+# 敏感配置（提供 .env.example 模板）
+.env
+
+# Node
+node_modules/
+
+# Java 构建产物
+mall/*/target/
+mall/target/
+.build/mall-admin-image/*.jar
+
+# IDE / 工具
+.vscode/
+.idea/
+.trae/

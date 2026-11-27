@@ -1,0 +1,109 @@
+# mall 双套件（UI + 接口）全量回归流水线
+# 触发：push 到 main；产物：Allure 报告 + 失败截图/视频归档
+name: regression
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: mall-admin-web/package-lock.json
+
+      # ---- Python 依赖 ----
+      - name: Install python deps
+        run: |
+          pip install -r requirements.txt
+          playwright install chromium --with-deps
+
+      # ---- 构建后端镜像（Maven 编译 mall-admin）----
+      - name: Build mall-admin image
+        run: |
+          cd mall
+          mvn -q -pl mall-admin -am package -DskipTests
+          cp mall-admin/target/mall-admin-1.0-SNAPSHOT.jar ../.build/mall-admin-image/
+          cd ../.build/mall-admin-image
+          docker build -t mall/mall-admin:1.0-SNAPSHOT .
+
+      # ---- 起环境（MySQL/Redis/mall-admin）----
+      - name: Start test environment
+        run: docker compose up -d --wait
+
+      - name: Load database schema
+        run: |
+          sleep 5
+          docker exec -i mysql mysql -uroot -proot mall < mall/document/sql/mall.sql
+
+      - name: Wait for backend ready
+        run: |
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:8080/admin/login \
+              -H "Content-Type: application/json" -d '{"username":"admin","password":"macro123"}')
+            [ "$code" = "200" ] && echo "backend ready" && exit 0
+            sleep 5
+          done
+          echo "backend not ready in 300s"; docker logs mall-admin --tail 100; exit 1
+
+      # ---- 前端 dev server（UI 用例依赖 5173）----
+      - name: Start frontend dev server
+        run: |
+          cd mall-admin-web
+          npm ci || npm install
+          nohup npm run dev -- --port 5173 --strictPort > /tmp/vite.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -s -o /dev/null http://localhost:5173 && echo "frontend ready" && exit 0
+            sleep 2
+          done
+          echo "frontend not ready"; cat /tmp/vite.log; exit 1
+
+      # ---- 测试配置与执行 ----
+      - name: Prepare .env
+        run: cp .env.example .env
+
+      - name: Run full regression (UI 35 + API 44)
+        run: >
+          pytest testcases
+          -o addopts="--output reports --alluredir=allure-results --screenshot only-on-failure --video retain-on-failure"
+          --tb=short
+
+      # ---- 报告归档 ----
+      - name: Generate Allure report
+        if: always()
+        run: |
+          wget -q https://github.com/allure-framework/allure2/releases/download/2.46.1/allure-2.46.1.tgz
+          tar -zxf allure-2.46.1.tgz
+          ./allure-2.46.1/bin/allure generate allure-results -o allure-all --clean
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: allure-report
+          path: allure-all
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: failure-evidence
+          path: reports

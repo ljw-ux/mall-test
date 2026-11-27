@@ -1,0 +1,20 @@
+{
+  "BUG-3": {
+    "actual_toast": "密码不正确"
+  },
+  "BUG-1": {
+    "order_sn": "202211110100000003",
+    "actual_toast": "发货成功!"
+  },
+  "BUG-2": {
+    "skipped": "无待付款订单（已被其他操作关闭）"
+  },
+  "BUG-4": {
+    "actual_error_text": "请输入品牌logo"
+  },
+  "BUG-5": {
+    "url": "http://localhost:5173/#/pms/product",
+    "body_text_length": 1567,
+    "查询结果按钮数": 1
+  }
+}
