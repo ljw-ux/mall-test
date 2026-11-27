@@ -19,15 +19,18 @@ function Invoke-Step($name, $timeoutSec, $exe, $argList, $workDir, $allowFail = 
     $dir = $root
     if ($workDir) { $dir = $workDir }
     $proc = Start-Process -FilePath $exe -ArgumentList $argList -NoNewWindow -PassThru -WorkingDirectory $dir -RedirectStandardOutput $outF -RedirectStandardError $errF
+    # .NET 已知行为：不先访问 Handle 缓存句柄，进程退出后 ExitCode 会丢失（返回空）
+    [void]$proc.Handle
     if (-not $proc.WaitForExit($timeoutSec * 1000)) {
         try { $proc.Kill() } catch { }
         Get-Content $errF -Tail 10 -ErrorAction SilentlyContinue | Write-Host
         Die "$name timed out after ${timeoutSec}s (killed)"
     }
+    $proc.Refresh()
     Get-Content $outF -ErrorAction SilentlyContinue | Write-Host
     Get-Content $errF -Tail 5 -ErrorAction SilentlyContinue | Write-Host
     Remove-Item $outF, $errF -Force -ErrorAction SilentlyContinue
-    if ($proc.ExitCode -ne 0) {
+    if ($null -eq $proc.ExitCode -or $proc.ExitCode -ne 0) {
         if ($allowFail) { Write-Host "$name exit code: $($proc.ExitCode) (allowed)" }
         else { Die "$name failed (exit $($proc.ExitCode))" }
     }
