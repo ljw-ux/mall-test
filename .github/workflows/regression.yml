@@ -54,6 +54,8 @@ jobs:
       - name: Load database schema
         run: |
           sleep 5
+          # compose 未配置 MYSQL_DATABASE，全新容器需先建库（mall.sql 内亦无 CREATE DATABASE）
+          docker exec mysql mysql -uroot -proot -e "CREATE DATABASE IF NOT EXISTS mall DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
           docker exec -i mysql mysql -uroot -proot mall < mall/document/sql/mall.sql
 
       - name: Wait for backend ready
