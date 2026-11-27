@@ -11,6 +11,7 @@ pipeline {
     options {
         timestamps()
         disableConcurrentBuilds()
+        timeout(time: 40, unit: 'MINUTES')
     }
 
     stages {
@@ -22,7 +23,7 @@ pipeline {
 
         stage('Install python deps') {
             steps {
-                bat 'python -m pip install -r requirements.txt'
+                bat 'python -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple'
                 bat 'python -m playwright install chromium'
             }
         }
