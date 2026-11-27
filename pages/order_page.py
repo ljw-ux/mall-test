@@ -21,7 +21,8 @@ class OrderListPage:
     def open(self):
         self.page.locator(".el-sub-menu__title").filter(has_text="订单").first.click()
         self.page.locator(".el-menu-item").filter(has_text="订单列表").first.click()
-        expect(self.search_btn).to_be_visible()
+        # CI 冷启动下 vite 首次编译组件可能 >10s，放宽断言超时
+        expect(self.search_btn).to_be_visible(timeout=30_000)
         self.wait_loading()
 
     def wait_loading(self):

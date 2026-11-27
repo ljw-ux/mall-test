@@ -31,7 +31,8 @@ class GoodsListPage:
 
     def open(self):
         Sidebar(self.page).goto("商品", "商品列表")
-        expect(self.search_btn).to_be_visible()
+        # CI 冷启动下 vite 首次编译组件可能 >10s，放宽断言超时
+        expect(self.search_btn).to_be_visible(timeout=30_000)
 
     def wait_loading(self):
         expect(self.page.locator(".el-loading-mask").first).to_be_hidden(timeout=10_000)
@@ -72,7 +73,7 @@ class BrandListPage:
 
     def open(self):
         Sidebar(self.page).goto("商品", "品牌管理")
-        expect(self.add_btn).to_be_visible()
+        expect(self.add_btn).to_be_visible(timeout=30_000)
 
     def open_add(self):
         self.add_btn.click()

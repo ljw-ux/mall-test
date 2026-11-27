@@ -40,6 +40,17 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  // dev server 启动时预编译业务路由组件，避免 CI 冷启动下首次点击菜单按需编译超时
+  server: {
+    warmup: {
+      clientFiles: [
+        'src/views/pms/**/*.vue',
+        'src/views/oms/**/*.vue',
+        'src/views/ums/**/*.vue',
+        'src/views/login/**/*.vue',
+      ],
+    },
+  },
   css: {
     preprocessorOptions: {
       scss: {
