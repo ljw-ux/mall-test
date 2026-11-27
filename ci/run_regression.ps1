@@ -18,7 +18,8 @@ if ($LASTEXITCODE -ne 0) { Die "playwright install failed" }
 # 2. 构建后端镜像（跳过官方 pom 内置的远程 docker 插件）
 Step "2/9 Build mall-admin image"
 Push-Location mall
-mvn -q -pl mall-admin -am package -DskipTests -Ddocker.skip=true
+# PS 5.1 会拆分未加引号的 -Dxxx.yyy 参数，必须整体引号包裹
+mvn -q -pl mall-admin -am package -DskipTests "-Ddocker.skip=true"
 if ($LASTEXITCODE -ne 0) { Pop-Location; Die "mvn package failed" }
 Pop-Location
 Copy-Item "mall\mall-admin\target\mall-admin-1.0-SNAPSHOT.jar" ".build\mall-admin-image\" -Force
