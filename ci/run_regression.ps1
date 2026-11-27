@@ -38,7 +38,10 @@ Step "4/9 Load database schema"
 Start-Sleep 5
 docker exec mysql mysql -uroot -proot -e "CREATE DATABASE IF NOT EXISTS mall DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
 if ($LASTEXITCODE -ne 0) { Die "create database failed" }
-Get-Content "mall\document\sql\mall.sql" | docker exec -i mysql mysql -uroot -proot mall
+# PS 管道是文本流会按 GBK 转码破坏 UTF-8 SQL，必须字节级复制进容器内重定向
+docker cp "mall\document\sql\mall.sql" mysql:/tmp/mall.sql
+if ($LASTEXITCODE -ne 0) { Die "docker cp sql failed" }
+docker exec mysql sh -c "mysql -uroot -proot mall < /tmp/mall.sql"
 if ($LASTEXITCODE -ne 0) { Die "import mall.sql failed" }
 
 # 5. 后端探活（最长 560s）
